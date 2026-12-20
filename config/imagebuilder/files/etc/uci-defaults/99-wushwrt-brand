@@ -1,5 +1,5 @@
 #!/bin/sh
-uci set system.@system[0].hostname='WrtKu'
+uci set system.@system[0].hostname='WushWRT'
 uci set system.@system[0].zonename='Asia/Jakarta'
 uci set system.@system[0].timezone='WIB-7'
 uci commit system

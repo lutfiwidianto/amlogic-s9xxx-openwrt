@@ -199,7 +199,7 @@ rebuild_firmware() {
     cd ${imagebuilder_path}
     echo -e "${STEPS} Building OpenWrt firmware with Image Builder..."
 
-    # Selecting default packages, lib, theme, app and i18n, etc. (Lightweight WrtKu profile: no Docker/Btrfs/XFS/zh-cn bloat)
+    # Selecting default packages, lib, theme, app and i18n, etc. (Lightweight WushWRT profile: no Docker/Btrfs/XFS/zh-cn bloat)
     my_packages="\
         acpid attr base-files bash bc blkid block-mount blockd bsdtar busybox bzip2 \
         cgi-io chattr comgt comgt-ncm coreutils coreutils-base64 coreutils-nohup \
