@@ -25,7 +25,7 @@ on:
       openwrt_board:
         description: "Select device board"
         required: false
-        default: "all"
+        default: "s905x"
         type: choice
         options:
           - all
@@ -296,7 +296,7 @@ on:
       openwrt_kernel:
         description: "Select kernel version"
         required: false
-        default: "6.12.y_6.18.y"
+        default: "6.12.y"
         type: choice
         options:
           - 5.10.y
@@ -338,9 +338,10 @@ on:
       builder_name:
         description: "Set OpenWrt builder signature."
         required: false
-        default: "ophub"
+        default: "WushWRT"
         type: choice
         options:
+          - WushWRT
           - ophub
           - angel
           - yourname
@@ -442,6 +443,7 @@ jobs:
           auto_kernel: ${{ inputs.auto_kernel }}
           kernel_repo: ${{ inputs.kernel_repo }}
           kernel_usage: ${{ inputs.kernel_usage }}
+          openwrt_files: config/imagebuilder/files
           builder_name: ${{ inputs.builder_name }}
 
       - name: Upload packaged OpenWrt to Release
@@ -456,7 +458,9 @@ jobs:
           make_latest: true
           gh_token: ${{ secrets.GITHUB_TOKEN }}
           body: |
-            ### OpenWrt Image Information
+            ### WushWRT Lightweight Image (HG680P / s905x)
+            - Base OS: OpenWrt `${{ inputs.releases_branch }}` (GPL-2.0)
+            - Kernel & Packaging: `ophub/kernel` & `ophub/amlogic-s9xxx-openwrt` / `unifreq` (GPL-2.0)
             - Default IP: `192.168.1.1`
             - Default username: `root`
             - Default password: `password`
@@ -465,5 +469,4 @@ jobs:
             ### Install to EMMC
             - Login to OpenWrt → `System` → `Amlogic Service` → `Install OpenWrt`
             ### Applicable Platform
-            - 🐧 `arm64`
-            - 🐋 Docker image: https://hub.docker.com/u/ophub
+            - 🐧 `arm64` (`s905x` / HG680P)
