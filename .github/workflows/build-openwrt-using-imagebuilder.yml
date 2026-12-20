@@ -338,10 +338,10 @@ on:
       builder_name:
         description: "Set OpenWrt builder signature."
         required: false
-        default: "WushWRT"
+        default: "WrtKu"
         type: choice
         options:
-          - WushWRT
+          - WrtKu
           - ophub
           - angel
           - yourname
@@ -458,7 +458,7 @@ jobs:
           make_latest: true
           gh_token: ${{ secrets.GITHUB_TOKEN }}
           body: |
-            ### WushWRT Lightweight Image (HG680P / s905x)
+            ### WrtKu Lightweight Image (HG680P / s905x)
             - Base OS: OpenWrt `${{ inputs.releases_branch }}` (GPL-2.0)
             - Kernel & Packaging: `ophub/kernel` & `ophub/amlogic-s9xxx-openwrt` / `unifreq` (GPL-2.0)
             - Default IP: `192.168.1.1`
