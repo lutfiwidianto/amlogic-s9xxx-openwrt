@@ -1,0 +1,83 @@
+name: Build WushWRT x86_64 VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: "OpenWrt release version"
+        required: false
+        default: "25.12.6"
+        type: choice
+        options:
+          - "25.12.6"
+          - "24.10.5"
+      rootfs_size_mb:
+        description: "Root filesystem size (MiB)"
+        required: false
+        default: "256"
+
+jobs:
+  build-x86-vm:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd qemu-utils curl tar gzip
+
+      - name: Build WushWRT x86_64 Image
+        run: |
+          VER="${{ inputs.openwrt_version }}"
+          IB_URL="https://downloads.openwrt.org/releases/${VER}/targets/x86/64/openwrt-imagebuilder-${VER}-x86-64.Linux-x86_64.tar.zst"
+          curl -fsSL "${IB_URL}" -o ib.tar.zst
+          tar -I zstd -xf ib.tar.zst
+          rm -f ib.tar.zst
+          cd openwrt-imagebuilder-*
+
+          sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${{ inputs.rootfs_size_mb }}/" .config
+          echo "CONFIG_ISO_IMAGES=n" >> .config
+          echo "CONFIG_VDI_IMAGES=n" >> .config
+          echo "CONFIG_VMDK_IMAGES=n" >> .config
+          echo "CONFIG_QCOW2_IMAGES=n" >> .config
+
+          mkdir -p files
+          cp -rf ../config/imagebuilder/files/* files/
+
+          PKGS="luci luci-ssl luci-app-ttyd luci-app-firewall luci-app-package-manager \
+                luci-theme-material luci-compat luci-lib-ipkg luci-mod-admin-full \
+                curl ca-bundle openssh-sftp-server ip-full bash nano \
+                kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-inet-diag \
+                kmod-vmxnet3 kmod-pcnet32"
+
+          make image PROFILE="generic" PACKAGES="${PKGS}" FILES="files"
+
+          mkdir -p ../out
+          RAW_GZ="$(ls -1 bin/targets/x86/64/*-ext4-combined.img.gz | head -n 1)"
+          cp -v "${RAW_GZ}" "../out/WushWRT-x86_64-${VER}-ext4-combined.img.gz"
+
+          gzip -dc "${RAW_GZ}" > raw.img
+          qemu-img convert -f raw -O vdi raw.img "../out/WushWRT-x86_64-${VER}.vdi"
+          qemu-img convert -f raw -O vmdk raw.img "../out/WushWRT-x86_64-${VER}.vmdk"
+          gzip -9 "../out/WushWRT-x86_64-${VER}.vdi"
+          gzip -9 "../out/WushWRT-x86_64-${VER}.vmdk"
+          rm -f raw.img
+          ls -lh ../out/
+
+      - name: Upload WushWRT x86_64 VM to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: WushWRT_x86_64_VM_${{ inputs.openwrt_version }}
+          name: WushWRT x86_64 VM (${{ inputs.openwrt_version }})
+          files: out/*
+          body: |
+            ### WushWRT x86_64 Lightweight VM (${{ inputs.openwrt_version }})
+            - Base OS: OpenWrt `${{ inputs.openwrt_version }}` x86_64 (GPL-2.0)
+            - Branding & Custom Files: WushWRT (`config/imagebuilder/files`)
+            - Formats: `.vdi.gz` (VirtualBox), `.vmdk.gz` (VMware), `.img.gz` (QEMU / Raw)
+            - Default LAN: `192.168.1.1` (`root` / no password initially — set immediately)
