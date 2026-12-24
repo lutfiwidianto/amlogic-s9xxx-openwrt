@@ -135,7 +135,15 @@ custom_packages() {
     done
 
     # Download other luci-app-xxx
-    # ......
+    # Download WushWRT Pro .apk addons bundle from private release when PRO_RELEASE_TOKEN is set
+    if [[ -n "${PRO_RELEASE_TOKEN}" ]] && grep -q "CONFIG_USE_APK=y" ../.config; then
+        echo -e "${INFO} Downloading Pro .apk addons bundle (stb-25.12-addons)..."
+        pro_assets=$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "https://api.github.com/repos/lutfiwidianto/openwrt-pro-sources/releases/tags/stb-25.12-addons" | grep -oE '"url": "https://api\.github\.com/repos/lutfiwidianto/openwrt-pro-sources/releases/assets/[0-9]+"' | cut -d'"' -f4)
+        for aurl in ${pro_assets}; do
+            aname=$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "${aurl}" | grep -oE '"name": "[^"]+\.apk"' | head -n1 | cut -d'"' -f4)
+            [[ -n "${aname}" ]] && curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" -H "Accept: application/octet-stream" -o "${aname}" "${aurl}" && echo -e "${INFO} Downloaded ${aname}"
+        done
+    fi
 
     # Remove the packages that are not needed based on the Image Builder type (APK or OPKG)
     if grep -q "CONFIG_USE_APK=y" ../.config; then

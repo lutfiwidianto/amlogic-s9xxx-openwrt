@@ -545,6 +545,16 @@ CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_tailscale=y
 CONFIG_PACKAGE_vnstat2=y
+CONFIG_PACKAGE_luci-app-remote-pro=y
+CONFIG_PACKAGE_luci-app-phantom-pro=y
+CONFIG_PACKAGE_luci-app-modem-sms-pro=y
+CONFIG_PACKAGE_luci-app-demo-mode=y
+CONFIG_PACKAGE_luci-app-speedtest-pro=y
+CONFIG_PACKAGE_luci-theme-infinity=y
+CONFIG_PACKAGE_luci-theme-vantage=y
+CONFIG_PACKAGE_luci-app-filesdrive=y
+CONFIG_PACKAGE_luci-app-sqm-cake-pro=y
+CONFIG_PACKAGE_luci-app-adguardhome-pro=y
 # CONFIG_PACKAGE_luci-i18n-wol-zh-tw is not set
 # end of 3. Translate
 

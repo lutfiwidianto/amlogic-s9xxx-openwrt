@@ -349,6 +349,7 @@ on:
 env:
   TZ: Etc/UTC
   IMAGEBUILDER_SH: config/imagebuilder/imagebuilder.sh
+  PRO_RELEASE_TOKEN: ${{ secrets.PRO_RELEASE_TOKEN }}
 
 jobs:
   build:
