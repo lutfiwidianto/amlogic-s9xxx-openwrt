@@ -3,4 +3,9 @@ uci set system.@system[0].hostname='WushWRT'
 uci set system.@system[0].zonename='Asia/Jakarta'
 uci set system.@system[0].timezone='WIB-7'
 uci commit system
+if uci -q get luci.main >/dev/null 2>&1; then
+    uci set luci.main.mediaurlbase='/luci-static/infinity'
+    uci set luci.main.inf_logo='azure'
+    uci commit luci
+fi
 exit 0

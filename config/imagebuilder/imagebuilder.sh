@@ -138,11 +138,15 @@ custom_packages() {
     # Download WushWRT Pro .apk addons bundle from private release when PRO_RELEASE_TOKEN is set
     if [[ -n "${PRO_RELEASE_TOKEN}" ]] && grep -q "CONFIG_USE_APK=y" ../.config; then
         echo -e "${INFO} Downloading Pro .apk addons bundle (stb-25.12-addons)..."
-        pro_assets=$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "https://api.github.com/repos/lutfiwidianto/openwrt-pro-sources/releases/tags/stb-25.12-addons" | grep -oE '"url": "https://api\.github\.com/repos/lutfiwidianto/openwrt-pro-sources/releases/assets/[0-9]+"' | cut -d'"' -f4)
-        for aurl in ${pro_assets}; do
-            aname=$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "${aurl}" | grep -oE '"name": "[^"]+\.apk"' | head -n1 | cut -d'"' -f4)
-            [[ -n "${aname}" ]] && curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" -H "Accept: application/octet-stream" -o "${aname}" "${aurl}" && echo -e "${INFO} Downloaded ${aname}"
-        done
+        rel_json="$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "https://api.github.com/repos/lutfiwidianto/openwrt-pro-sources/releases/tags/stb-25.12-addons" || true)"
+        if [[ -n "${rel_json}" ]]; then
+            while IFS=$'\t' read -r aurl aname; do
+                [[ -n "${aurl}" && -n "${aname}" ]] || continue
+                curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" -H "Accept: application/octet-stream" -o "${aname}" "${aurl}" && echo -e "${INFO} Downloaded ${aname}"
+            done < <(echo "${rel_json}" | jq -r '.assets[]? | select(.name | endswith(".apk")) | "\(.url)\t\(.name)"')
+        else
+            echo -e "${WARNING} Failed to query stb-25.12-addons release JSON."
+        fi
     fi
 
     # Remove the packages that are not needed based on the Image Builder type (APK or OPKG)
@@ -275,6 +279,24 @@ custom_settings() {
             } >>"${release_file}"
         else
             error_msg "${release_file} not found."
+        fi
+
+        # Customize Infinity theme brand to WushWRT (all 10 SVG logo styles + login Welcome Back + animated BG)
+        inf_tpl="${unpack_path}/usr/share/ucode/luci/template/themes/infinity"
+        inf_static="${unpack_path}/www/luci-static/infinity"
+        if [[ -d "${inf_tpl}" ]]; then
+            echo -e "${INFO} Applying WushWRT branding to Infinity theme..."
+            for f in "${inf_tpl}/header.ut" "${inf_static}/brand.svg"; do
+                if [[ -f "${f}" ]]; then
+                    sed -i 's|>OPEN</text>|>WUSH</text>|g; s|>OPENWRT</text>|>WUSHWRT</text>|g; s|aria-label="OpenWrt"|aria-label="WushWRT"|g' "${f}"
+                fi
+            done
+            if [[ -f "${inf_tpl}/header.ut" ]]; then
+                sed -i 's|cascade\.css?v=9|cascade.css?v=10|g' "${inf_tpl}/header.ut"
+            fi
+            if [[ -f "${inf_tpl}/sysauth.ut" ]]; then
+                sed -i 's|{% else: %}|{% else %}|g; s|<h2 class="inf-login-title">{{ hostname }}</h2>|<h2 class="inf-login-title">{{ _('\''Welcome Back'\'') }}</h2>|g; s|<span>OpenWrt &middot; Infinity Console</span>|<span>{{ hostname }} \&middot; Infinity Console</span>|g' "${inf_tpl}/sysauth.ut"
+            fi
         fi
 
         # Repack the modified root filesystem.
