@@ -138,15 +138,12 @@ custom_packages() {
     # Download WushWRT Pro .apk addons bundle from private release when PRO_RELEASE_TOKEN is set
     if [[ -n "${PRO_RELEASE_TOKEN}" ]] && grep -q "CONFIG_USE_APK=y" ../.config; then
         echo -e "${INFO} Downloading Pro .apk addons bundle (stb-25.12-addons)..."
-        rel_json="$(curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" "https://api.github.com/repos/lutfiwidianto/openwrt-pro-sources/releases/tags/stb-25.12-addons" || true)"
-        if [[ -n "${rel_json}" ]]; then
-            while IFS=$'\t' read -r aurl aname; do
-                [[ -n "${aurl}" && -n "${aname}" ]] || continue
-                curl -fsSL -H "Authorization: Bearer ${PRO_RELEASE_TOKEN}" -H "Accept: application/octet-stream" -o "${aname}" "${aurl}" && echo -e "${INFO} Downloaded ${aname}"
-            done < <(echo "${rel_json}" | jq -r '.assets[]? | select(.name | endswith(".apk")) | "\(.url)\t\(.name)"')
-        else
-            echo -e "${WARNING} Failed to query stb-25.12-addons release JSON."
-        fi
+        GH_TOKEN="${PRO_RELEASE_TOKEN}" gh release download stb-25.12-addons \
+            --repo lutfiwidianto/openwrt-pro-sources \
+            --pattern "*_aarch64_generic.apk" \
+            --pattern "infinity_aarch64.apk" \
+            --pattern "theme_vantage_noarch.apk" \
+            --clobber && ls -lh *.apk
     fi
 
     # Remove the packages that are not needed based on the Image Builder type (APK or OPKG)
