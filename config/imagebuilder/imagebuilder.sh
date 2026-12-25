@@ -143,7 +143,19 @@ custom_packages() {
             --pattern "*_aarch64_generic.apk" \
             --pattern "infinity_aarch64.apk" \
             --pattern "theme_vantage_noarch.apk" \
-            --clobber && ls -lh *.apk
+            --clobber
+        # OpenWrt 25.12 apk mkndx expects <pkg_name>-<version>.apk filenames
+        [ -f adguard_aarch64_generic.apk ] && mv -f adguard_aarch64_generic.apk luci-app-adguardhome-pro-1.0.0-r1.apk
+        [ -f demo_mode_aarch64_generic.apk ] && mv -f demo_mode_aarch64_generic.apk luci-app-demo-mode-1.0.1-r1.apk
+        [ -f filesdrive_aarch64_generic.apk ] && mv -f filesdrive_aarch64_generic.apk luci-app-filesdrive-1.0.0-r1.apk
+        [ -f modem_sms_aarch64_generic.apk ] && mv -f modem_sms_aarch64_generic.apk luci-app-modem-sms-pro-2.0.0-r1.apk
+        [ -f phantom_aarch64_generic.apk ] && mv -f phantom_aarch64_generic.apk luci-app-phantom-pro-2.1.0-r5.apk
+        [ -f luci-app-remote-pro_2.0.0_aarch64_generic.apk ] && mv -f luci-app-remote-pro_2.0.0_aarch64_generic.apk luci-app-remote-pro-2.0.0-r1.apk
+        [ -f speedtest_aarch64_generic.apk ] && mv -f speedtest_aarch64_generic.apk luci-app-speedtest-pro-2.0.0-r1.apk
+        [ -f sqm_cake_aarch64_generic.apk ] && mv -f sqm_cake_aarch64_generic.apk luci-app-sqm-cake-pro-2.0.0-r1.apk
+        [ -f infinity_aarch64.apk ] && mv -f infinity_aarch64.apk luci-theme-infinity-1.1.1-r1.apk
+        [ -f theme_vantage_noarch.apk ] && mv -f theme_vantage_noarch.apk luci-theme-vantage-1.4.1-r1.apk
+        ls -lh *.apk
     fi
 
     # Remove the packages that are not needed based on the Image Builder type (APK or OPKG)
