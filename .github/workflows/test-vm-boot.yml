@@ -1,0 +1,146 @@
+name: Test WushWRT Boot in GitHub VM (QEMU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGEBUILDER_SH: config/imagebuilder/imagebuilder.sh
+
+jobs:
+  test-qemu:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare build disk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm qemu-utils btrfs-progs util-linux expect
+          root_avail=$(df --block-size=1G / | tail -1 | awk '{print $4}')
+          root_size=$(( root_avail - 4 ))
+          sudo truncate -s "${root_size}"G /root.img
+          build_dev=$(sudo losetup --find --show /root.img)
+          sudo mkfs.xfs -f -i sparse=0 -b size=4096 "${build_dev}"
+          sudo mkdir -p /builder
+          sudo mount "${build_dev}" /builder
+          sudo chown -R runner:runner /builder
+
+      - name: Build OpenWrt 25.12.6 rootfs
+        run: |
+          chmod +x ${IMAGEBUILDER_SH}
+          ${IMAGEBUILDER_SH} openwrt:25.12.6
+          mkdir -p /builder/openwrt
+          ln -sf /builder/openwrt /home/runner/work/_actions/ophub/amlogic-s9xxx-openwrt/main/openwrt
+
+      - name: Package s905x image (no release upload)
+        uses: ophub/amlogic-s9xxx-openwrt@main
+        with:
+          openwrt_path: output/*rootfs.tar.gz
+          openwrt_ip: 192.168.1.1
+          openwrt_board: s905x
+          openwrt_kernel: 6.12.y
+          auto_kernel: false
+          kernel_repo: ophub/kernel
+          kernel_usage: stable
+          openwrt_files: config/imagebuilder/files
+          builder_name: WushWRT
+
+      - name: Verify image contents and boot in QEMU aarch64 VM
+        run: |
+          set -e
+          IMG_GZ=$(ls -1 ${PACKAGED_OUTPUTPATH}/*.img.gz | head -n1)
+          echo "Testing image: $IMG_GZ"
+          gzip -dk "$IMG_GZ"
+          IMG="${IMG_GZ%.gz}"
+
+          LOOP=$(sudo losetup -P -f --show "$IMG")
+          mkdir -p /tmp/mnt_boot /tmp/mnt_root
+          sudo mount -o ro "${LOOP}p1" /tmp/mnt_boot
+          sudo mount -o ro "${LOOP}p2" /tmp/mnt_root
+
+          echo "=== Verify mdio-mux-meson-gxl autoload ==="
+          cat /tmp/mnt_root/etc/modules.d/42-mdio-mux-meson-gxl
+          ls -la /tmp/mnt_root/etc/modules-boot.d/42-mdio-mux-meson-gxl
+          ROOT_UUID=$(sudo blkid -s UUID -o value "${LOOP}p2")
+          echo "ROOT_UUID=$ROOT_UUID"
+
+          cp /tmp/mnt_boot/vmlinuz-* /tmp/vmlinuz
+          cp /tmp/mnt_boot/initrd.img-* /tmp/initrd.img
+          sudo umount /tmp/mnt_boot /tmp/mnt_root
+          sudo losetup -d "$LOOP"
+
+          echo "=== Booting in QEMU aarch64 VM ==="
+          cat << 'EOF' > /tmp/run_qemu.py
+          import pty, os, subprocess, time, sys
+
+          cmd = [
+              "qemu-system-aarch64",
+              "-M", "virt",
+              "-cpu", "cortex-a53",
+              "-m", "1024",
+              "-smp", "2",
+              "-nographic",
+              "-kernel", "/tmp/vmlinuz",
+              "-initrd", "/tmp/initrd.img",
+              "-append", f"root=UUID={sys.argv[1]} rootflags=compress=zstd:6 rw rootwait rootfstype=btrfs console=ttyAMA0,115200n8 net.ifnames=0",
+              "-drive", f"file={sys.argv[2]},if=none,format=raw,id=hd0",
+              "-device", "virtio-blk-pci,drive=hd0",
+              "-netdev", "user,id=net0",
+              "-device", "virtio-net-pci,netdev=net0"
+          ]
+          master, slave = pty.openpty()
+          p = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+          os.close(slave)
+
+          buf = b""
+          start = time.time()
+          booted = False
+          while time.time() - start < 90:
+              try:
+                  import select
+                  r, _, _ = select.select([master], [], [], 1.0)
+                  if r:
+                      chunk = os.read(master, 4096)
+                      if not chunk:
+                          break
+                      sys.stdout.buffer.write(chunk)
+                      sys.stdout.buffer.flush()
+                      buf += chunk
+                      if b"br-lan: link becomes ready" in buf or b"Please press Enter to activate this console" in buf or b"procd: - init complete -" in buf:
+                          booted = True
+                          break
+              except OSError:
+                  break
+
+          if not booted:
+              print("\n[FAIL] OpenWrt did not finish booting within 90s")
+              p.kill()
+              sys.exit(1)
+
+          time.sleep(5)
+          os.write(master, b"\n")
+          time.sleep(1)
+          os.write(master, b"uci get system.@system[0].hostname; ip addr show br-lan; netstat -tulnp | grep -E ':67|:80'; ls /etc/modules.d/42-mdio-mux-meson-gxl\n")
+          out = b""
+          end_t = time.time() + 10
+          while time.time() < end_t:
+              r, _, _ = select.select([master], [], [], 0.5)
+              if r:
+                  c = os.read(master, 4096)
+                  sys.stdout.buffer.write(c)
+                  sys.stdout.buffer.flush()
+                  out += c
+
+          p.kill()
+          text = out.decode(errors="ignore")
+          assert "WushWRT" in text, "Hostname WushWRT missing"
+          assert "192.168.1.1" in text, "br-lan 192.168.1.1 missing"
+          assert ":67" in text, "dnsmasq DHCP port 67 not listening"
+          assert ":80" in text, "uhttpd port 80 not listening"
+          print("\n[PASS] QEMU VM boot & DHCP/uhttpd verified!")
+          EOF
+          python3 /tmp/run_qemu.py "$ROOT_UUID" "$IMG"
