@@ -12,6 +12,7 @@ env:
 jobs:
   test-qemu:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -19,7 +20,7 @@ jobs:
       - name: Prepare build disk
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-arm qemu-utils btrfs-progs util-linux expect isc-dhcp-client
+          sudo apt-get install -y qemu-system-arm qemu-utils btrfs-progs util-linux udhcpc
           root_avail=$(df --block-size=1G / | tail -1 | awk '{print $4}')
           root_size=$(( root_avail - 4 ))
           sudo truncate -s "${root_size}"G /root.img
@@ -99,49 +100,57 @@ jobs:
               "-device", "virtio-net-pci,netdev=net0"
           ]
           p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          try:
+              buf = b""
+              start = time.time()
+              booted = False
+              while time.time() - start < 100:
+                  r, _, _ = select.select([p.stdout], [], [], 1.0)
+                  if r:
+                      chunk = os.read(p.stdout.fileno(), 4096)
+                      if not chunk:
+                          break
+                      sys.stdout.buffer.write(chunk)
+                      sys.stdout.buffer.flush()
+                      buf += chunk
+                      if b"entered forwarding state" in buf:
+                          booted = True
+                          break
 
-          buf = b""
-          start = time.time()
-          booted = False
-          while time.time() - start < 100:
-              r, _, _ = select.select([p.stdout], [], [], 1.0)
-              if r:
-                  chunk = os.read(p.stdout.fileno(), 4096)
-                  if not chunk:
-                      break
-                  sys.stdout.buffer.write(chunk)
-                  sys.stdout.buffer.flush()
-                  buf += chunk
-                  if b"entered forwarding state" in buf:
-                      booted = True
-                      break
+              if not booted:
+                  print("\n[FAIL] br-lan did not enter forwarding state within 100s")
+                  sys.exit(1)
 
-          if not booted:
-              print("\n[FAIL] br-lan did not enter forwarding state within 100s")
+              # Wait for procd uci-defaults + dnsmasq + uhttpd to start
+              time.sleep(20)
+
+              print("\n=== Testing DHCP client on tap0 (udhcpc) ===")
+              dhcp_res = subprocess.run(["sudo", "udhcpc", "-n", "-q", "-t", "5", "-T", "3", "-i", "tap0", "-s", "/etc/udhcpc/default.script"], capture_output=True, text=True, timeout=25)
+              print(dhcp_res.stdout)
+              print(dhcp_res.stderr)
+
+              # Parse lease IP if default.script didn't assign it
+              if "obtained" in dhcp_res.stdout or "offered" in dhcp_res.stderr or "lease of" in (dhcp_res.stdout + dhcp_res.stderr):
+                  import re
+                  m = re.search(r"192\.168\.1\.\d+", dhcp_res.stdout + dhcp_res.stderr)
+                  if m:
+                      subprocess.run(["sudo", "ip", "addr", "replace", f"{m.group(0)}/24", "dev", "tap0"], check=False)
+
+              ip_res = subprocess.run(["ip", "-4", "addr", "show", "tap0"], capture_output=True, text=True)
+              print("tap0 IP:\n", ip_res.stdout)
+
+              http_res = subprocess.run(["curl", "-sIL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
+              print("LuCI HTTP headers:\n", http_res.stdout)
+
+              body_res = subprocess.run(["curl", "-sL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
+              has_wush = ("WushWRT" in body_res.stdout or "Welcome Back" in body_res.stdout or "Infinity" in body_res.stdout)
+              print("LuCI body contains WushWRT/Infinity/Welcome Back:", has_wush)
+
+              assert "192.168.1." in ip_res.stdout, "Did not receive 192.168.1.x DHCP IP from OpenWrt!"
+              assert "200 OK" in http_res.stdout or "302" in http_res.stdout or has_wush, "LuCI HTTP did not respond on 192.168.1.1!"
+              print("\n[PASS] QEMU VM boot, real DHCP IP (192.168.1.x), and LuCI HTTP verified!")
+          finally:
               p.kill()
-              sys.exit(1)
-
-          # Wait for procd uci-defaults + dnsmasq + uhttpd to start
-          time.sleep(20)
-
-          print("\n=== Testing DHCP client on tap0 ===")
-          dhcp_res = subprocess.run(["sudo", "dhclient", "-1", "-v", "tap0"], capture_output=True, text=True, timeout=30)
-          print(dhcp_res.stdout)
-          print(dhcp_res.stderr)
-
-          ip_res = subprocess.run(["ip", "-4", "addr", "show", "tap0"], capture_output=True, text=True)
-          print("tap0 IP:\n", ip_res.stdout)
-
-          http_res = subprocess.run(["curl", "-sIL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
-          print("LuCI HTTP headers:\n", http_res.stdout)
-
-          body_res = subprocess.run(["curl", "-sL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
-          has_wush = ("WushWRT" in body_res.stdout or "Welcome Back" in body_res.stdout or "Infinity" in body_res.stdout)
-          print("LuCI body contains WushWRT/Infinity/Welcome Back:", has_wush)
-
-          p.kill()
-          assert "192.168.1." in ip_res.stdout, "Did not receive 192.168.1.x DHCP IP from OpenWrt!"
-          assert "200 OK" in http_res.stdout or "302" in http_res.stdout or has_wush, "LuCI HTTP did not respond on 192.168.1.1!"
-          print("\n[PASS] QEMU VM boot, real DHCP IP (192.168.1.x), and LuCI HTTP verified!")
+              p.wait()
           EOF
           python3 /tmp/run_qemu.py "$ROOT_UUID" "$IMG"
