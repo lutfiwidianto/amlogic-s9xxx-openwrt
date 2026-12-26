@@ -19,7 +19,7 @@ jobs:
       - name: Prepare build disk
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-arm qemu-utils btrfs-progs util-linux expect
+          sudo apt-get install -y qemu-system-arm qemu-utils btrfs-progs util-linux expect isc-dhcp-client
           root_avail=$(df --block-size=1G / | tail -1 | awk '{print $4}')
           root_size=$(( root_avail - 4 ))
           sudo truncate -s "${root_size}"G /root.img
