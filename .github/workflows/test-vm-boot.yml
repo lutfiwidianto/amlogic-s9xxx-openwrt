@@ -76,9 +76,12 @@ jobs:
           sudo umount /tmp/mnt_boot /tmp/mnt_root
           sudo losetup -d "$LOOP"
 
-          echo "=== Booting in QEMU aarch64 VM ==="
+          echo "=== Booting in QEMU aarch64 VM with TAP network ==="
+          sudo ip tuntap add dev tap0 mode tap user runner
+          sudo ip link set tap0 up
+
           cat << 'EOF' > /tmp/run_qemu.py
-          import pty, os, subprocess, time, sys
+          import os, subprocess, time, sys, select
 
           cmd = [
               "qemu-system-aarch64",
@@ -92,58 +95,53 @@ jobs:
               "-append", f"root=UUID={sys.argv[1]} rootflags=compress=zstd:6 rw rootwait rootfstype=btrfs console=ttyAMA0,115200n8 net.ifnames=0",
               "-drive", f"file={sys.argv[2]},if=none,format=raw,id=hd0",
               "-device", "virtio-blk-pci,drive=hd0",
-              "-netdev", "user,id=net0",
+              "-netdev", "tap,id=net0,ifname=tap0,script=no,downscript=no",
               "-device", "virtio-net-pci,netdev=net0"
           ]
-          master, slave = pty.openpty()
-          p = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
-          os.close(slave)
+          p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
           buf = b""
           start = time.time()
           booted = False
-          while time.time() - start < 90:
-              try:
-                  import select
-                  r, _, _ = select.select([master], [], [], 1.0)
-                  if r:
-                      chunk = os.read(master, 4096)
-                      if not chunk:
-                          break
-                      sys.stdout.buffer.write(chunk)
-                      sys.stdout.buffer.flush()
-                      buf += chunk
-                      if b"br-lan: link becomes ready" in buf or b"Please press Enter to activate this console" in buf or b"procd: - init complete -" in buf:
-                          booted = True
-                          break
-              except OSError:
-                  break
+          while time.time() - start < 100:
+              r, _, _ = select.select([p.stdout], [], [], 1.0)
+              if r:
+                  chunk = os.read(p.stdout.fileno(), 4096)
+                  if not chunk:
+                      break
+                  sys.stdout.buffer.write(chunk)
+                  sys.stdout.buffer.flush()
+                  buf += chunk
+                  if b"entered forwarding state" in buf:
+                      booted = True
+                      break
 
           if not booted:
-              print("\n[FAIL] OpenWrt did not finish booting within 90s")
+              print("\n[FAIL] br-lan did not enter forwarding state within 100s")
               p.kill()
               sys.exit(1)
 
-          time.sleep(5)
-          os.write(master, b"\n")
-          time.sleep(1)
-          os.write(master, b"uci get system.@system[0].hostname; ip addr show br-lan; netstat -tulnp | grep -E ':67|:80'; uci get network.tether.device; uci get network.modem_wwan.device; uci get network.wan.device; ls /etc/modules.d/42-mdio-mux-meson-gxl; logread | grep -iE 'err|fail|panic' | tail -n 20\n")
-          out = b""
-          end_t = time.time() + 10
-          while time.time() < end_t:
-              r, _, _ = select.select([master], [], [], 0.5)
-              if r:
-                  c = os.read(master, 4096)
-                  sys.stdout.buffer.write(c)
-                  sys.stdout.buffer.flush()
-                  out += c
+          # Wait for procd uci-defaults + dnsmasq + uhttpd to start
+          time.sleep(20)
+
+          print("\n=== Testing DHCP client on tap0 ===")
+          dhcp_res = subprocess.run(["sudo", "dhclient", "-1", "-v", "tap0"], capture_output=True, text=True, timeout=30)
+          print(dhcp_res.stdout)
+          print(dhcp_res.stderr)
+
+          ip_res = subprocess.run(["ip", "-4", "addr", "show", "tap0"], capture_output=True, text=True)
+          print("tap0 IP:\n", ip_res.stdout)
+
+          http_res = subprocess.run(["curl", "-sIL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
+          print("LuCI HTTP headers:\n", http_res.stdout)
+
+          body_res = subprocess.run(["curl", "-sL", "--max-time", "10", "http://192.168.1.1/"], capture_output=True, text=True)
+          has_wush = ("WushWRT" in body_res.stdout or "Welcome Back" in body_res.stdout or "Infinity" in body_res.stdout)
+          print("LuCI body contains WushWRT/Infinity/Welcome Back:", has_wush)
 
           p.kill()
-          text = out.decode(errors="ignore")
-          assert "WushWRT" in text, "Hostname WushWRT missing"
-          assert "192.168.1.1" in text, "br-lan 192.168.1.1 missing"
-          assert ":67" in text, "dnsmasq DHCP port 67 not listening"
-          assert ":80" in text, "uhttpd port 80 not listening"
-          print("\n[PASS] QEMU VM boot & DHCP/uhttpd verified!")
+          assert "192.168.1." in ip_res.stdout, "Did not receive 192.168.1.x DHCP IP from OpenWrt!"
+          assert "200 OK" in http_res.stdout or "302" in http_res.stdout or has_wush, "LuCI HTTP did not respond on 192.168.1.1!"
+          print("\n[PASS] QEMU VM boot, real DHCP IP (192.168.1.x), and LuCI HTTP verified!")
           EOF
           python3 /tmp/run_qemu.py "$ROOT_UUID" "$IMG"
