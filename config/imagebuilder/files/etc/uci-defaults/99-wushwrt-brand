@@ -8,4 +8,12 @@ if uci -q get luci.main >/dev/null 2>&1; then
     uci set luci.main.inf_logo='azure'
     uci commit luci
 fi
+INF_TPL="/usr/share/ucode/luci/template/themes/infinity"
+INF_STATIC="/www/luci-static/infinity"
+if [ -d "$INF_TPL" ]; then
+    for f in "$INF_TPL/header.ut" "$INF_STATIC/brand.svg"; do
+        [ -f "$f" ] && sed -i 's|>OPEN</text>|>WUSH</text>|g; s|>OPENWRT</text>|>WUSHWRT</text>|g; s|aria-label="OpenWrt"|aria-label="WushWRT"|g; s|cascade\.css?v=9|cascade.css?v=10|g' "$f"
+    done
+    [ -f "$INF_TPL/sysauth.ut" ] && sed -i 's|{% else: %}|{% else %}|g; s|<h2 class="inf-login-title">{{ hostname }}</h2>|<h2 class="inf-login-title">{{ _('\''Welcome Back'\'') }}</h2>|g; s|<span>OpenWrt &middot; Infinity Console</span>|<span>WushWRT \&middot; Infinity Console</span>|g' "$INF_TPL/sysauth.ut"
+fi
 exit 0

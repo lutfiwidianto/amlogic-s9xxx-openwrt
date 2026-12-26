@@ -14,7 +14,7 @@ on:
       rootfs_size_mb:
         description: "Root filesystem size (MiB)"
         required: false
-        default: "256"
+        default: "384"
 
 jobs:
   build-x86-vm:
@@ -46,14 +46,43 @@ jobs:
           echo "CONFIG_VMDK_IMAGES=n" >> .config
           echo "CONFIG_QCOW2_IMAGES=n" >> .config
 
-          mkdir -p files
+          mkdir -p files packages
           cp -rf ../config/imagebuilder/files/* files/
+
+          if [ -n "${{ secrets.PRO_RELEASE_TOKEN }}" ] && grep -q "CONFIG_USE_APK=y" .config; then
+            (
+              cd packages
+              GH_TOKEN="${{ secrets.PRO_RELEASE_TOKEN }}" gh release download stb-25.12-addons \
+                --repo lutfiwidianto/openwrt-pro-sources \
+                --pattern "*_x86_64.apk" \
+                --pattern "theme_vantage_noarch.apk" \
+                --clobber
+              [ -f adguard_x86_64.apk ] && mv -f adguard_x86_64.apk luci-app-adguardhome-pro-1.0.0-r1.apk
+              [ -f demo_mode_x86_64.apk ] && mv -f demo_mode_x86_64.apk luci-app-demo-mode-1.0.1-r1.apk
+              [ -f filesdrive_x86_64.apk ] && mv -f filesdrive_x86_64.apk luci-app-filesdrive-1.0.0-r1.apk
+              [ -f modem_sms_x86_64.apk ] && mv -f modem_sms_x86_64.apk luci-app-modem-sms-pro-2.0.0-r1.apk
+              [ -f phantom_x86_64.apk ] && mv -f phantom_x86_64.apk luci-app-phantom-pro-2.1.0-r5.apk
+              [ -f luci-app-remote-pro_2.0.0_x86_64.apk ] && mv -f luci-app-remote-pro_2.0.0_x86_64.apk luci-app-remote-pro-2.0.0-r1.apk
+              [ -f speedtest_x86_64.apk ] && mv -f speedtest_x86_64.apk luci-app-speedtest-pro-2.0.0-r1.apk
+              [ -f sqm_cake_x86_64.apk ] && mv -f sqm_cake_x86_64.apk luci-app-sqm-cake-pro-2.0.0-r1.apk
+              [ -f infinity_x86_64.apk ] && mv -f infinity_x86_64.apk luci-theme-infinity-1.1.1-r1.apk
+              [ -f theme_vantage_noarch.apk ] && mv -f theme_vantage_noarch.apk luci-theme-vantage-1.4.1-r1.apk
+              ls -lh *.apk
+            )
+          fi
 
           PKGS="luci luci-ssl luci-app-ttyd luci-app-firewall luci-app-package-manager \
                 luci-theme-material luci-compat luci-lib-ipkg luci-mod-admin-full \
-                curl ca-bundle openssh-sftp-server ip-full bash nano \
+                curl ca-bundle openssh-sftp-server ip-full bash nano jq \
+                tailscale vnstat2 uqmi usb-modeswitch \
                 kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-inet-diag \
-                kmod-vmxnet3 kmod-pcnet32"
+                kmod-usb-net-rndis kmod-usb-net-cdc-ether kmod-usb-net-cdc-ncm \
+                kmod-usb-net-qmi-wwan kmod-usb-serial-option kmod-usb-net-cdc-mbim \
+                kmod-vmxnet3 kmod-pcnet32 \
+                luci-app-remote-pro luci-app-phantom-pro luci-app-modem-sms-pro \
+                luci-app-demo-mode luci-app-speedtest-pro luci-app-adguardhome-pro \
+                luci-app-sqm-cake-pro luci-app-filesdrive \
+                luci-theme-infinity luci-theme-vantage"
 
           make image PROFILE="generic" PACKAGES="${PKGS}" FILES="files"
 
