@@ -124,17 +124,17 @@ jobs:
               # Wait for procd uci-defaults + dnsmasq + uhttpd to start
               time.sleep(20)
 
-              print("\n=== Testing DHCP client on tap0 (udhcpc) ===")
-              dhcp_res = subprocess.run(["sudo", "udhcpc", "-n", "-q", "-t", "5", "-T", "3", "-i", "tap0", "-s", "/etc/udhcpc/default.script"], capture_output=True, text=True, timeout=25)
+              print("\n=== Testing DHCP client on tap0 (udhcpc, no default route override) ===")
+              dhcp_res = subprocess.run(["sudo", "udhcpc", "-n", "-q", "-t", "5", "-T", "3", "-i", "tap0", "-s", "/bin/true"], capture_output=True, text=True, timeout=25)
               print(dhcp_res.stdout)
               print(dhcp_res.stderr)
 
-              # Parse lease IP if default.script didn't assign it
-              if "obtained" in dhcp_res.stdout or "offered" in dhcp_res.stderr or "lease of" in (dhcp_res.stdout + dhcp_res.stderr):
-                  import re
-                  m = re.search(r"192\.168\.1\.\d+", dhcp_res.stdout + dhcp_res.stderr)
-                  if m:
-                      subprocess.run(["sudo", "ip", "addr", "replace", f"{m.group(0)}/24", "dev", "tap0"], check=False)
+              import re
+              m = re.search(r"192\.168\.1\.\d+", dhcp_res.stdout + dhcp_res.stderr)
+              assert m, f"Did not receive 192.168.1.x DHCP offer/lease! Output: {dhcp_res.stdout} {dhcp_res.stderr}"
+              lease_ip = m.group(0)
+              print("Assigned DHCP IP:", lease_ip)
+              subprocess.run(["sudo", "ip", "addr", "replace", f"{lease_ip}/24", "dev", "tap0"], check=True)
 
               ip_res = subprocess.run(["ip", "-4", "addr", "show", "tap0"], capture_output=True, text=True)
               print("tap0 IP:\n", ip_res.stdout)
@@ -152,5 +152,6 @@ jobs:
           finally:
               p.kill()
               p.wait()
+              subprocess.run(["sudo", "ip", "link", "del", "tap0"], check=False)
           EOF
           python3 /tmp/run_qemu.py "$ROOT_UUID" "$IMG"
