@@ -123,10 +123,13 @@ custom_packages() {
 
     # Download luci-app-amlogic
     amlogic_api="https://api.github.com/repos/ophub/luci-app-amlogic/releases"
+    local auth_header=()
+    [[ -n "${GITHUB_TOKEN}" ]] && auth_header=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
     # Get the latest release version
-    amlogic_plugin_latest_version="$(curl -s ${amlogic_api} | grep -oP '(?<="tag_name": ")[^"]+' | grep "\-js$" | sort -Vur | head -n1)"
+    amlogic_plugin_latest_version="$(curl -fsSL "${auth_header[@]}" "${amlogic_api}" | grep -oP '(?<="tag_name": ")[^"]+' | grep "\-js$" | sort -Vur | head -n1)"
     # Get the download URLs for the latest release assets (ipk or apk files)
-    amlogic_plugin_list=($(curl -s ${amlogic_api} | grep "browser_download_url" | grep -oE "https.*/${amlogic_plugin_latest_version}/.*\.(ipk|apk)"))
+    amlogic_plugin_list=($(curl -fsSL "${auth_header[@]}" "${amlogic_api}" | grep "browser_download_url" | grep -oE "https.*/${amlogic_plugin_latest_version}/.*\.(ipk|apk)"))
+    [[ "${#amlogic_plugin_list[@]}" -gt 0 ]] || error_msg "Failed to fetch luci-app-amlogic release assets from GitHub API."
 
     # Download the latest release assets
     for plugin_url in "${amlogic_plugin_list[@]}"; do

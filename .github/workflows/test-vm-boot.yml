@@ -31,6 +31,7 @@ jobs:
 
       - name: Build OpenWrt 25.12.6 rootfs
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PRO_RELEASE_TOKEN: ${{ secrets.PRO_RELEASE_TOKEN }}
         run: |
           chmod +x ${IMAGEBUILDER_SH}
@@ -126,7 +127,7 @@ jobs:
           time.sleep(5)
           os.write(master, b"\n")
           time.sleep(1)
-          os.write(master, b"uci get system.@system[0].hostname; ip addr show br-lan; netstat -tulnp | grep -E ':67|:80'; uci get network.tether.device; uci get network.modem_wwan.device; uci get network.wan.device; ls /etc/modules.d/42-mdio-mux-meson-gxl\n")
+          os.write(master, b"uci get system.@system[0].hostname; ip addr show br-lan; netstat -tulnp | grep -E ':67|:80'; uci get network.tether.device; uci get network.modem_wwan.device; uci get network.wan.device; ls /etc/modules.d/42-mdio-mux-meson-gxl; logread | grep -iE 'err|fail|panic' | tail -n 20\n")
           out = b""
           end_t = time.time() + 10
           while time.time() < end_t:
