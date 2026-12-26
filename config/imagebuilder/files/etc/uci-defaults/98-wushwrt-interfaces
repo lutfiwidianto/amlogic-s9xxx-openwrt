@@ -1,0 +1,46 @@
+#!/bin/sh
+# Pre-configure common WAN, USB Tethering (Android/iPhone/HiLink), and Modem Rakitan interfaces
+
+# Helper to add interface if not already defined
+add_dhcp_iface() {
+    local name="$1"
+    local dev="$2"
+    local metric="$3"
+    if ! uci -q get "network.${name}" >/dev/null 2>&1; then
+        uci set "network.${name}=interface"
+        uci set "network.${name}.proto=dhcp"
+        uci set "network.${name}.device=${dev}"
+        [ -n "${metric}" ] && uci set "network.${name}.metric=${metric}"
+    fi
+}
+
+add_dhcp_iface "wan" "eth1" "10"
+if ! uci -q get network.wan6 >/dev/null 2>&1; then
+    uci set network.wan6=interface
+    uci set network.wan6.proto='dhcpv6'
+    uci set network.wan6.device='@wan'
+fi
+add_dhcp_iface "tether" "usb0" "20"
+add_dhcp_iface "wan2" "eth2" "25"
+add_dhcp_iface "modem_wwan" "wwan0" "30"
+uci commit network
+
+# Ensure all WAN / tether / modem interfaces belong to firewall zone 'wan'
+i=0
+while uci -q get "firewall.@zone[${i}]" >/dev/null 2>&1; do
+    zname=$(uci -q get "firewall.@zone[${i}].name")
+    if [ "${zname}" = "wan" ]; then
+        existing=$(uci -q get "firewall.@zone[${i}].network")
+        for iface in wan wan6 tether wan2 modem_wwan; do
+            case " ${existing} " in
+                *" ${iface} "*) ;;
+                *) uci add_list "firewall.@zone[${i}].network=${iface}" ;;
+            esac
+        done
+        break
+    fi
+    i=$((i + 1))
+done
+uci commit firewall
+
+exit 0
