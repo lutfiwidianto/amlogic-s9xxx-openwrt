@@ -46,7 +46,7 @@ jobs:
           openwrt_ip: 192.168.1.1
           openwrt_board: s905x
           openwrt_kernel: 6.12.y
-          auto_kernel: false
+          auto_kernel: true
           kernel_repo: ophub/kernel
           kernel_usage: stable
           openwrt_files: config/imagebuilder/files
