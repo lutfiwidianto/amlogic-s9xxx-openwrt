@@ -1,0 +1,17 @@
+#!/bin/sh
+# Auto-enable onboard/USB WiFi once on first detection (never overrides user edits)
+
+[ "$ACTION" = "add" ] || exit 0
+[ -f /etc/config/wireless ] || exit 0
+
+if [ "$(uci -q get wireless.radio0.disabled)" = "1" ] && [ "$(uci -q get wireless.@wifi-iface[0].ssid)" = "OpenWrt" ]; then
+    uci set wireless.radio0.disabled='0'
+    uci set wireless.radio0.country='ID'
+    uci set wireless.@wifi-iface[0].ssid='WushWRT'
+    uci set wireless.@wifi-iface[0].encryption='psk2'
+    uci set wireless.@wifi-iface[0].key='wushwrt123'
+    uci commit wireless
+    wifi reload >/dev/null 2>&1 &
+fi
+
+exit 0
