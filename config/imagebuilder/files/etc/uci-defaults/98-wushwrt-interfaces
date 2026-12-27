@@ -1,7 +1,7 @@
 #!/bin/sh
-# Pre-configure common WAN, USB Tethering (Android/iPhone/HiLink), and Modem Rakitan interfaces
+# Pre-configure multi-WAN, USB-to-LAN (UTL), USB Tethering (Android/iPhone/HiLink),
+# Modem Rakitan interfaces, flow offloading, packet steering, and fast NTP.
 
-# Helper to add interface if not already defined
 add_dhcp_iface() {
     local name="$1"
     local dev="$2"
@@ -14,24 +14,31 @@ add_dhcp_iface() {
     fi
 }
 
+# Deterministic interface + metric mapping (no route/metric collision when plugged together)
 add_dhcp_iface "wan" "eth1" "10"
 if ! uci -q get network.wan6 >/dev/null 2>&1; then
     uci set network.wan6=interface
     uci set network.wan6.proto='dhcpv6'
     uci set network.wan6.device='@wan'
 fi
+add_dhcp_iface "wan2" "eth2" "15"
 add_dhcp_iface "tether" "usb0" "20"
-add_dhcp_iface "wan2" "eth2" "25"
+add_dhcp_iface "tether2" "usb1" "25"
 add_dhcp_iface "modem_wwan" "wwan0" "30"
+add_dhcp_iface "modem_wwan2" "wwan1" "35"
+
+# Packet steering for multi-core S905X/S905X2
+uci -q get network.globals >/dev/null 2>&1 || uci set network.globals=globals
+uci set network.globals.packet_steering='1'
 uci commit network
 
-# Ensure all WAN / tether / modem interfaces belong to firewall zone 'wan'
+# Ensure all WAN / UTL / tether / modem interfaces belong to firewall zone 'wan'
 i=0
 while uci -q get "firewall.@zone[${i}]" >/dev/null 2>&1; do
     zname=$(uci -q get "firewall.@zone[${i}].name")
     if [ "${zname}" = "wan" ]; then
         existing=$(uci -q get "firewall.@zone[${i}].network")
-        for iface in wan wan6 tether wan2 modem_wwan; do
+        for iface in wan wan6 wan2 tether tether2 modem_wwan modem_wwan2; do
             case " ${existing} " in
                 *" ${iface} "*) ;;
                 *) uci add_list "firewall.@zone[${i}].network=${iface}" ;;
@@ -41,6 +48,21 @@ while uci -q get "firewall.@zone[${i}]" >/dev/null 2>&1; do
     fi
     i=$((i + 1))
 done
+
+# Enable software flow offloading for faster NAT throughput
+if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
+    uci set firewall.@defaults[0].flow_offloading='1'
+fi
 uci commit firewall
+
+# Fast Indonesian + global NTP servers so TLS/Phantom/Tailscale sync immediately
+if uci -q get system.ntp >/dev/null 2>&1; then
+    uci -q delete system.ntp.server
+    uci add_list system.ntp.server='0.id.pool.ntp.org'
+    uci add_list system.ntp.server='1.id.pool.ntp.org'
+    uci add_list system.ntp.server='time.cloudflare.com'
+    uci add_list system.ntp.server='time.google.com'
+    uci commit system
+fi
 
 exit 0

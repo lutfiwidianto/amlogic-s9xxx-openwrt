@@ -1,0 +1,73 @@
+#!/bin/sh
+# Auto-map extra simultaneous USB-to-LAN (eth3+), USB Tether (usb2+), and Modem (wwan2+)
+# devices without interface or metric collisions.
+
+[ "$ACTION" = "add" ] || exit 0
+[ -n "$INTERFACE" ] || exit 0
+
+case "$INTERFACE" in
+    lo|br-*|eth0|wlan*|phy*|tun*|tap*|tailscale*|wg*)
+        exit 0
+        ;;
+    eth1|eth2|usb0|usb1|wwan0|wwan1)
+        # Already pre-configured in /etc/config/network with fixed metrics
+        exit 0
+        ;;
+    eth[3-9]|eth[1-9][0-9])
+        num="${INTERFACE#eth}"
+        iface="wan_eth${num}"
+        metric=$((40 + num))
+        ;;
+    usb[2-9]|usb[1-9][0-9])
+        num="${INTERFACE#usb}"
+        iface="tether_usb${num}"
+        metric=$((60 + num))
+        ;;
+    wwan[2-9]|wwan[1-9][0-9])
+        num="${INTERFACE#wwan}"
+        iface="modem_wwan${num}"
+        metric=$((80 + num))
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+# Atomic lock to prevent uci race when multiple USB devices probe simultaneously
+LOCKDIR="/tmp/.wushwrt-usb-auto.lock"
+tries=0
+while ! mkdir "$LOCKDIR" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 30 ] && exit 0
+    sleep 1
+done
+trap 'rmdir "$LOCKDIR" 2>/dev/null' EXIT
+
+if ! uci -q get "network.${iface}" >/dev/null 2>&1; then
+    uci set "network.${iface}=interface"
+    uci set "network.${iface}.proto=dhcp"
+    uci set "network.${iface}.device=${INTERFACE}"
+    uci set "network.${iface}.metric=${metric}"
+    uci commit network
+
+    i=0
+    while uci -q get "firewall.@zone[${i}]" >/dev/null 2>&1; do
+        if [ "$(uci -q get "firewall.@zone[${i}].name")" = "wan" ]; then
+            existing=$(uci -q get "firewall.@zone[${i}].network")
+            case " ${existing} " in
+                *" ${iface} "*) ;;
+                *)
+                    uci add_list "firewall.@zone[${i}].network=${iface}"
+                    uci commit firewall
+                    fw4 reload >/dev/null 2>&1 &
+                    ;;
+            esac
+            break
+        fi
+        i=$((i + 1))
+    done
+
+    ifup "$iface" >/dev/null 2>&1 &
+fi
+
+exit 0

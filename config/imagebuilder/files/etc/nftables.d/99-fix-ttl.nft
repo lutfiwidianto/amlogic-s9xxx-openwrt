@@ -1,5 +1,9 @@
 chain mangle_postrouting_ttl {
 	type filter hook postrouting priority mangle; policy accept;
-	oifname { "eth1", "eth2", "usb0", "wwan0" } ip ttl set 65
-	oifname { "eth1", "eth2", "usb0", "wwan0" } ip6 hoplimit set 65
+	oifname { "eth1", "eth2", "eth3", "eth4" } ip ttl set 65
+	oifname { "eth1", "eth2", "eth3", "eth4" } ip6 hoplimit set 65
+	oifname "usb*" ip ttl set 65
+	oifname "usb*" ip6 hoplimit set 65
+	oifname "wwan*" ip ttl set 65
+	oifname "wwan*" ip6 hoplimit set 65
 }
