@@ -3,11 +3,15 @@ uci set system.@system[0].hostname='WushWRT'
 uci set system.@system[0].zonename='Asia/Jakarta'
 uci set system.@system[0].timezone='WIB-7'
 uci commit system
-if uci -q get luci.main >/dev/null 2>&1; then
-    uci set luci.main.mediaurlbase='/luci-static/infinity'
-    uci set luci.main.inf_logo='azure'
-    uci commit luci
-fi
+
+uci -q get luci.main >/dev/null 2>&1 || uci set luci.main='core'
+uci set luci.main.mediaurlbase='/luci-static/infinity'
+uci set luci.main.inf_logo='azure'
+uci -q get luci.themes >/dev/null 2>&1 || uci set luci.themes='internal'
+uci set luci.themes.Infinity='/luci-static/infinity'
+uci commit luci
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache
+
 INF_TPL="/usr/share/ucode/luci/template/themes/infinity"
 INF_STATIC="/www/luci-static/infinity"
 if [ -d "$INF_TPL" ]; then
